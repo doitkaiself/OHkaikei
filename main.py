@@ -5,6 +5,9 @@ import os
 template_file = 'Accounting_Template.xlsx'
 save_file = 'Accounting01.xlsx'
 
+accounting_items = ['交付金','振興費','会議費','雑収入','指導派遣費','通信事務所',' ','その他']
+
+
 def create_menu_window():
     layout = [
         [sg.Text('メニュー', font=('Yu Gothic UI Semibold', 20))],
@@ -35,13 +38,9 @@ def create_history_window(data):
     return sg.Window('履歴', layout, size=(800,600))
 
 
-
-
-
-
 def create_input_window():
 
-    accounting_items = ['交付金','振興費','会議費','雑収入','指導派遣費','通信事務所',' ','その他']
+
     
     layout = [
         [sg.Text('日付：', size=(12,1),justification='right'),
@@ -67,6 +66,7 @@ def create_input_window():
         sg.Button('戻る', size=(15,1))]
         ]
     return sg.Window('帳簿入力',layout,size=(800,600), font=('Yu Gothic UI Semibold', 14), resizable=True)
+    finalize=True 
 
 
 def is_number(s):
@@ -78,18 +78,17 @@ def is_number(s):
     
 
 
-
 #Excelを準備    
 wb = load_workbook(template_file)
 ws = wb.active
 row =  4
 
+#事前変数
+edit_index = None #編集モードのインデックス
 history_data = []
-sg.theme('TealMono')
-
-balance = 0
-
 current_window = create_menu_window()
+
+sg.theme('TealMono')
 
 
 while True:
@@ -118,19 +117,30 @@ while True:
     #--------
 
     elif event == '編集':
-        if 'table' in values and values['table']:
-            selected = values['table']
-            if not selected:
-                sg.popup('選択してください')
-                continue
+        selected = values['table']
+        if not selected:
+            sg.popup('選択してください' \
+            '')
+            continue
+        
+        edit_index = selected[0]
+        record = history_data[edit_index]
 
-            index = selected[0]
-            record = history_data[index]
+        current_window.close()
+        current_window = create_input_window()
 
-        new_text = sg.popup_get_text('内容を編集', default_text=record[2])
-        if new_text:
-            history_data[index][2] = new_text
-            current_window['table'].update(values=history_data)
+        #入力画面に履歴の値をセット
+        current_window['text_date'].update(value=record[0])
+        current_window['input_content'].update(value=record[2])
+        current_window['input_income'].update(value=(record[3]))
+        current_window['input_expense'].update(value=(record[4]))
+        current_window['input_net'].update(value=(record[5]))
+
+        if record[1] in accounting_items:
+            current_window['list_item'].update(set_to_index=[accounting_items.index(record[1])])
+        else:
+            current_window['list_item'].update(set_to_index=[accounting_items.index('その他')])
+            current_window['other'].update(value=record[1], disabled=False)
 
     #--------
     #入力画面の処理
@@ -156,14 +166,14 @@ while True:
 
     #保存して次へ
     if event == '保存して次へ':
-
+        
         #キーの内容
         entry_content = values['input_content']
         entry_calander = values['text_date']
         income = values['input_income']
         expense = values['input_expense']
-        net = values['input_net']
 
+        #入力内容のバリデーション
         if not entry_calander:
             sg.popup('日付を選択してください')
             continue
@@ -189,41 +199,42 @@ while True:
             sg.popup('金額は数字で入力してください')
             continue
 
-        balance += int(income) - int(expense)
+        #保存分岐
+        if edit_index is not None:
+            history_data[edit_index] = [
+                entry_calander,
+                choose_item,
+                entry_content,
+                int(income),
+                int(expense),
+                0
+            ]
+            sg.popup('更新しました')
+            edit_index = None #編集モード終了
+        else:
+            history_data.append([
+                entry_calander,
+                choose_item,
+                entry_content,
+                int(income),
+                int(expense),
+                0
+            ])
+            sg.popup('保存しました')
 
         #Excelに保存
-        ws.cell(row=row, column=1, value=entry_calander)
-        ws.cell(row=row, column=2, value=choose_item)
-        ws.cell(row=row, column=3, value=entry_content)
-        ws.cell(row=row, column=4, value=int(income))
-        ws.cell(row=row, column=5, value=int(expense))
-        ws.cell(row=row, column=6, value=balance)
+        balance = 0
+        start_row = 4
+        for i, data in enumerate(history_data):
+            ws.cell(row=start_row + i, column=1, value=data[0])
+            ws.cell(row=start_row + i, column=2, value=data[1])
+            ws.cell(row=start_row + i, column=3, value=data[2])
+            ws.cell(row=start_row + i, column=4, value=data[3])
+            ws.cell(row=start_row + i, column=5, value=data[4])
+            ws.cell(row=start_row + i, column=6, value=data[5])
 
         wb.save(save_file)
-
-        history_data.append([
-            entry_calander,
-            choose_item,
-            entry_content,
-            int(income),
-            int(expense),
-            balance
-        ])
-
-
-        sg.popup(f"{row}行目に 保存しました")
-
-        #出力結果
-        print('日付：', entry_calander)
-        print('選択結果', choose_item)
-        print('内容：', entry_content)
-        print('収入金額：', income)
-        print('支払金額：', expense)
-        print('差引金額：', balance)
-
-        
-        #次の行に移動
-        row += 1
+        sg.popup(f"{start_row + len(history_data) - 1}行目に 保存しました")
 
         current_window['text_date'].update(value='')
         current_window['list_item'].update(set_to_index=[])
@@ -232,6 +243,9 @@ while True:
         current_window['input_income'].update(value='')
         current_window['input_expense'].update(value='')
         current_window['input_net'].update(value='')
+    
+    
+
 
 
 
